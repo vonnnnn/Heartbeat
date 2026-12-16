@@ -18,25 +18,35 @@ jobs:
       - name: Generate Xcode project
         run: cd ios && xcodegen generate
 
-      - name: Show Xcode and iOS SDK versions
-        run: |
-          xcodebuild -version
-          echo "iOS SDK version: $(xcrun --sdk iphoneos --show-sdk-version)"
-
       - name: Build unsigned iOS IPA
         run: |
+          set -o pipefail
           mkdir -p dist
-          xcodebuild -workspace ios/Heartbeat.xcworkspace -scheme Heartbeat \
-            -configuration Release -destination 'generic/platform=iOS' \
+          xcodebuild -list -project ios/Heartbeat.xcodeproj || true
+          xcodebuild -project ios/Heartbeat.xcodeproj -target Heartbeat \
+            -configuration Release -sdk iphoneos \
             -derivedDataPath "$RUNNER_TEMP/ios-dd" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             build 2>&1 | tee "$RUNNER_TEMP/xcodebuild.log"
-          APP="$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/Heartbeat.app"
-          ls "$APP/PlugIns" || true
+          echo "== Products =="
+          find "$RUNNER_TEMP/ios-dd/Build/Products" -maxdepth 3 | head -50
+          APP="$(find "$RUNNER_TEMP/ios-dd/Build/Products" -type d -name 'Heartbeat.app' | head -1)"
+          echo "APP=$APP"
+          if [ -z "$APP" ] || [ ! -x "$APP/Heartbeat" ] || [ ! -f "$APP/Info.plist" ]; then
+            echo "::error::Heartbeat.app is missing or empty"
+            [ -n "$APP" ] && find "$APP" | head -50
+            exit 1
+          fi
+          ls -la "$APP" "$APP/PlugIns" || true
+          if ! ls "$APP"/PlugIns/*.appex >/dev/null 2>&1; then
+            echo "::error::Widget extension not embedded"
+            exit 1
+          fi
           mkdir -p "$RUNNER_TEMP/payload/Payload"
           cp -R "$APP" "$RUNNER_TEMP/payload/Payload/"
           (cd "$RUNNER_TEMP/payload" && zip -qry "$GITHUB_WORKSPACE/dist/Heartbeat-unsigned.ipa" Payload)
           ls -la dist/
+          unzip -l dist/Heartbeat-unsigned.ipa | head -30
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
@@ -44,8 +54,8 @@ jobs:
           name: Heartbeat-unsigned-ipa
           path: dist/Heartbeat-unsigned.ipa
 
-      - name: Upload build log on failure
-        if: failure()
+      - name: Upload build log
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: xcodebuild-log
