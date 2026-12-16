@@ -270,6 +270,14 @@ final class NowPlayingManager {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = .playing
         refreshLikeState()
+        #if os(iOS)
+        LiveActivityManager.shared.update(
+            title: track.name,
+            artist: track.artistNames,
+            album: track.album.name,
+            isPlaying: true
+        )
+        #endif
 
         if artworkChanged, !publishedPrewarmedArtwork {
             loadArtwork(for: track)
@@ -756,6 +764,16 @@ final class NowPlayingManager {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = rate > 0 ? .playing : .paused
         #if os(iOS)
+        if let track = representedTrack {
+            LiveActivityManager.shared.update(
+                title: track.name,
+                artist: track.artistNames,
+                album: track.album.name,
+                isPlaying: rate > 0
+            )
+        }
+        #endif
+        #if os(iOS)
         if #available(iOS 26.0, *), rate == 0 {
             stopLockScreenArtwork()
         }
@@ -782,5 +800,8 @@ final class NowPlayingManager {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         MPNowPlayingInfoCenter.default().playbackState = .stopped
         MPRemoteCommandCenter.shared().likeCommand.isActive = false
+        #if os(iOS)
+        LiveActivityManager.shared.end()
+        #endif
     }
 }

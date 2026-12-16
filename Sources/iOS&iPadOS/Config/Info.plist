@@ -29,6 +29,21 @@
         <string>audio</string>
         <string>screen-capture</string>
     </array>
+    <!-- Live Activity (Dynamic Island / Lock Screen playback presence).
+         Tapping it opens heartbeat://open, returning to the app. -->
+    <key>NSSupportsLiveActivities</key>
+    <true/>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>com.5suodiaowei.heartbeat</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>heartbeat</string>
+            </array>
+        </dict>
+    </array>
     <!-- Song recognition (microphone): the system prompt shown on first use. -->
     <key>NSMicrophoneUsageDescription</key>
     <string>听歌识曲需要使用麦克风，收听周围正在播放的音乐来识别它。</string>
