@@ -61,6 +61,11 @@ targets:
       - path: ../Sources/Coda/Core/Player/PlaybackActivityAttributes.swift
     settings:
       base:
+        # Project-level xcconfig sets PRODUCT_NAME=Heartbeat for every target;
+        # without this override the extension emits Heartbeat.swiftmodule too
+        # and Xcode fails with "Multiple commands produce ...swiftsourceinfo".
+        PRODUCT_NAME: HeartbeatWidgets
+        PRODUCT_MODULE_NAME: HeartbeatWidgets
         PRODUCT_BUNDLE_IDENTIFIER: $(CODA_BUNDLE_IDENTIFIER).widgets
         INFOPLIST_FILE: HeartbeatWidgets/Info.plist
         CODE_SIGN_ENTITLEMENTS: ""
