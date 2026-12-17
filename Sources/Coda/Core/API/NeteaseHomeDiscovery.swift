@@ -151,6 +151,14 @@ extension NeteaseAPI {
         return try decodeHomeDiscovery(data)
     }
 
+    /// Aggregated recommendation page: NetEase shelves even when another
+    /// platform is active. Guest-readable; personalised blocks just shrink.
+    static func aggregatedHomeDiscovery(refresh: Bool = false, using client: NeteaseClient = .shared)
+        async throws -> [HomeDiscoverySlot: HomeDiscoveryContent] {
+        let data = try await client.eapi("/homepage/block/page", ["refresh": refresh])
+        return try decodeHomeDiscovery(data)
+    }
+
     struct HomeTopSongsResponse: Decodable { let data: [Track] }
 
     /// Same discovery/new/songs source as regional fallback.

@@ -576,8 +576,16 @@ final class PlayerService: ObservableObject {
               haptic: Bool = true) {
         guard !tracks.isEmpty else { return }
         let provider = MusicProviderContext.shared.current
-        guard tracks.allSatisfy({ ($0.platformSong?.source.rawValue ?? "netease") == provider.rawValue }) else {
-            ToastCenter.shared.show("请先切换到歌曲所属的音乐平台")
+        let startProvider = (track ?? tracks[0]).platformSong?.source.rawValue ?? "netease"
+        // Aggregated shelves mix platforms: keep the tapped song's platform
+        // in the queue and switch to it instead of refusing to play.
+        let tracks = tracks.filter { ($0.platformSong?.source.rawValue ?? "netease") == startProvider }
+        guard startProvider == provider.rawValue else {
+            Task { @MainActor in
+                await switchMusicProviderIfNeeded(MusicProvider(rawValue: startProvider) ?? .netease)
+                play(tracks: tracks, source: source, startAt: track, context: context,
+                     startPosition: startPosition, haptic: haptic)
+            }
             return
         }
         // Tapping a song in a list (startAt set) buzzes at the strength

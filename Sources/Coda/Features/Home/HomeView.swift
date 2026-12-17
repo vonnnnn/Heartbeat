@@ -435,14 +435,21 @@ private struct StandardHomeView: View {
                 Shelf(title: "推荐歌单", rowHeight: Theme.Layout.coverShelfHeight,
                       itemCount: recommendedPlaylists.count, resetKey: recommendedPlaylists.first?.id) { visibleCount in
                     ForEach(recommendedPlaylists.prefix(visibleCount)) { playlist in
-                        NavigationLink(value: Destination.playlist(playlist.id)) {
+                        Button {
+                            ButtonHaptics.tap()
+                            Task { @MainActor in
+                                if let provider = discovery.playlistProviders[playlist.id] {
+                                    await switchMusicProviderIfNeeded(provider)
+                                }
+                                openDestination(.playlist(playlist.id))
+                            }
+                        } label: {
                             CoverCardBody(coverURL: playlist.coverURL?.resizedImageURL(640),
                                           title: playlist.name, subtitle: playlist.copywriter,
                                           playCount: playlist.playCount) {
                                 playPlaylist(playlist.id)
                             }
                         }
-                        .simultaneousGesture(TapGesture().onEnded { ButtonHaptics.tap() })
                         .buttonStyle(.plain)
                     }
                 }
@@ -693,7 +700,10 @@ private struct StandardHomeView: View {
     }
 
     private func playPlaylist(_ id: Int) {
-        Task {
+        Task { @MainActor in
+            if let provider = discovery.playlistProviders[id] {
+                await switchMusicProviderIfNeeded(provider)
+            }
             guard let detail = try? await NeteaseAPI.playlistDetail(id: id) else { return }
             var tracks = detail.playlist.tracks
             if tracks.isEmpty {

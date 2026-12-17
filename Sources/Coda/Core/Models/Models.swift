@@ -53,7 +53,7 @@ struct PlaylistSummary: Codable, Hashable, Identifiable {
     let playCount: Int
     let trackCount: Int
     let updateTime: Int?
-    let copywriter: String?
+    var copywriter: String?
     let creator: PlaylistCreator?
     let specialType: Int
     let privacy: Int

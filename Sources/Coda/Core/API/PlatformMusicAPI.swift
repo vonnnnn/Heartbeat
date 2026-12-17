@@ -241,14 +241,15 @@ final class PlatformMusicAPI {
         }
         return try Self.decode(PlaylistSummary.self, object)
     }
-    func recommendedPlaylists(limit: Int = 30) async throws -> [PlaylistSummary] {
+    func recommendedPlaylists(limit: Int = 30, for target: MusicProvider? = nil) async throws -> [PlaylistSummary] {
+        let target = target ?? provider
         let ticket = MusicProviderContext.shared.ticket
         let items: [ProviderPlaylist]
-        if provider == .qishui { items = try await QishuiMusicAPI.shared.recommendedPlaylists(limit: limit) }
-        else if provider == .bodian { items = try await BodianMusicAPI.shared.recommendedPlaylists(limit: limit) }
-        else if provider == .qq { items = try await qqRecommendedPlaylists(limit: limit) }
+        if target == .qishui { items = try await QishuiMusicAPI.shared.recommendedPlaylists(limit: limit) }
+        else if target == .bodian { items = try await BodianMusicAPI.shared.recommendedPlaylists(limit: limit) }
+        else if target == .qq { items = try await qqRecommendedPlaylists(limit: limit) }
         else { items = try await KugouMusicAPI.shared.recommendPlaylists(limit: limit) }
-        try MusicProviderContext.shared.check(ticket)
+        if target == provider { try MusicProviderContext.shared.check(ticket) }
         return try items.map { try playlist($0) }
     }
 
@@ -490,11 +491,12 @@ final class PlatformMusicAPI {
         return (tracks, previousRanks, growthRatios)
     }
 
-    func recommendations(fm: Bool = false) async throws -> [Track] {
-        guard provider.supports(fm ? .personalFM : .recommendedSongs) else { throw MusicProviderError.unsupported }
+    func recommendations(fm: Bool = false, for target: MusicProvider? = nil) async throws -> [Track] {
+        let target = target ?? provider
+        guard target.supports(fm ? .personalFM : .recommendedSongs) else { throw MusicProviderError.unsupported }
         let ticket = MusicProviderContext.shared.ticket
         let songs: [ProviderSong]
-        if provider == .qq {
+        if target == .qq {
             if fm {
                 let account = MusicProviderContext.shared.authenticationKey
                 if qqFMAccount != account { resetQQFM(); qqFMAccount = account }
@@ -522,11 +524,11 @@ final class PlatformMusicAPI {
             } else {
                 songs = try await QQMusicAPI.shared.recommendSongs()
             }
-        } else if provider == .bodian {
+        } else if target == .bodian {
             // 「潮趣日推」is the first home AI playlist and Bodian's daily picks.
             songs = try await fm ? BodianMusicAPI.shared.personalFM() : BodianMusicAPI.shared.aiPlaylist(index: 0, passRecName: "").songs
         } else { songs = try await (fm ? KugouMusicAPI.shared.personalFM() : KugouMusicAPI.shared.everydayRecommend()) }
-        try MusicProviderContext.shared.check(ticket)
+        if target == provider { try MusicProviderContext.shared.check(ticket) }
         return try tracks(songs)
     }
     func qqDailySongs() async throws -> [Track] {
@@ -1166,22 +1168,25 @@ extension PlatformMusicAPI {
 extension PlatformMusicAPI {
     /// Supplies the existing home shelves without inventing another page or
     /// passing external accounts into NetEase's homepage transport.
-    func homeDiscovery() async throws -> [HomeDiscoverySlot: HomeDiscoveryContent] {
+    /// `target` lets the aggregated recommendation page read every platform
+    /// without switching the active one; nil keeps the current-platform path.
+    func homeDiscovery(for target: MusicProvider? = nil) async throws -> [HomeDiscoverySlot: HomeDiscoveryContent] {
+        let target = target ?? provider
         let ticket = MusicProviderContext.shared.ticket
-        if provider == .qishui {
+        if target == .qishui {
             let radios = try await QishuiMusicAPI.shared.discoveryRadios()
             await prepareCatalog()
-            try MusicProviderContext.shared.check(ticket)
+            if target == provider { try MusicProviderContext.shared.check(ticket) }
             return [.radios: .playlists(try radios.map { try playlist($0) })]
         }
-        if provider == .kugou { return try await kugouHomeDiscovery(ticket: ticket) }
-        if provider == .bodian { return try await bodianHomeDiscovery(ticket: ticket) }
-        async let playlists = try? recommendedPlaylists(limit: 30)
-        async let songs = try? recommendations()
-        async let radios = try? qqHomeRadios()
-        async let newSongs = try? qqHomeNewSongs()
+        if target == .kugou { return try await kugouHomeDiscovery(ticket: ticket, target: target) }
+        if target == .bodian { return try await bodianHomeDiscovery(ticket: ticket, target: target) }
+        async let playlists = try? recommendedPlaylists(limit: 30, for: target)
+        async let songs = try? recommendations(for: target)
+        async let radios = try? qqHomeRadios(target: target)
+        async let newSongs = try? qqHomeNewSongs(target: target)
         let result = await (playlists, songs, radios, newSongs)
-        try MusicProviderContext.shared.check(ticket)
+        if target == provider { try MusicProviderContext.shared.check(ticket) }
         guard result.0 != nil || result.1 != nil else { throw URLError(.cannotLoadFromNetwork) }
         var content: [HomeDiscoverySlot: HomeDiscoveryContent] = [:]
         if let playlists = result.0 { content[.playlists] = .playlists(playlists) }
@@ -1192,15 +1197,15 @@ extension PlatformMusicAPI {
     }
 
     /// 酷狗首页：近期热播用“热门好歌精选”卡片，不再与每日推荐重复。
-    private func kugouHomeDiscovery(ticket: UUID) async throws -> [HomeDiscoverySlot: HomeDiscoveryContent] {
+    private func kugouHomeDiscovery(ticket: UUID, target: MusicProvider) async throws -> [HomeDiscoverySlot: HomeDiscoveryContent] {
         let api = KugouMusicAPI.shared
-        async let playlists = try? recommendedPlaylists(limit: 30)
+        async let playlists = try? recommendedPlaylists(limit: 30, for: target)
         async let hot = try? api.cardSongs(.hot)
         async let forYou = try? api.cardSongs(.forYou)
         async let gems = try? api.cardSongs(.hiddenGems)
         async let fresh = try? api.newSongs()
         let (lists, hotSongs, forYouSongs, gemSongs, newSongs) = await (playlists, hot, forYou, gems, fresh)
-        try MusicProviderContext.shared.check(ticket)
+        if target == provider { try MusicProviderContext.shared.check(ticket) }
         var content: [HomeDiscoverySlot: HomeDiscoveryContent] = [:]
         if let lists { content[.playlists] = .playlists(lists) }
         // 缺失的栏位交给首页各自的兜底或失败重试。
@@ -1213,9 +1218,9 @@ extension PlatformMusicAPI {
     }
 
     /// 波点首页：按 `service/home/index` 的模块顺序取单曲与歌单栏位。
-    private func bodianHomeDiscovery(ticket: UUID) async throws -> [HomeDiscoverySlot: HomeDiscoveryContent] {
+    private func bodianHomeDiscovery(ticket: UUID, target: MusicProvider) async throws -> [HomeDiscoverySlot: HomeDiscoveryContent] {
         let sections = try await BodianMusicAPI.shared.homeSections()
-        try MusicProviderContext.shared.check(ticket)
+        if target == provider { try MusicProviderContext.shared.check(ticket) }
         var content: [HomeDiscoverySlot: HomeDiscoveryContent] = [:]
         for section in sections {
             guard let slot = HomeDiscoverySlot.bodian(moduleType: section.type), content[slot] == nil else { continue }
@@ -1230,20 +1235,20 @@ extension PlatformMusicAPI {
         return content
     }
 
-    private func qqHomeNewSongs() async throws -> [Track] {
-        guard provider == .qq else { throw MusicProviderError.unsupported }
+    private func qqHomeNewSongs(target: MusicProvider) async throws -> [Track] {
+        guard target == .qq else { throw MusicProviderError.unsupported }
         let ticket = MusicProviderContext.shared.ticket
         let songs = try await QQMusicAPI.shared.newSongs()
-        try MusicProviderContext.shared.check(ticket)
+        if target == provider { try MusicProviderContext.shared.check(ticket) }
         return try tracks(songs)
     }
 
-    private func qqHomeRadios() async throws -> [PlaylistSummary] {
-        guard provider == .qq else { throw MusicProviderError.unsupported }
+    private func qqHomeRadios(target: MusicProvider) async throws -> [PlaylistSummary] {
+        guard target == .qq else { throw MusicProviderError.unsupported }
         guard QQMusicAuth.shared.isLoggedIn else { return [] }
         let ticket = MusicProviderContext.shared.ticket
         let items = try await QQMusicAPI.shared.radios()
-        try MusicProviderContext.shared.check(ticket)
+        if target == provider { try MusicProviderContext.shared.check(ticket) }
         return try items.map { try playlist($0) }
     }
 }

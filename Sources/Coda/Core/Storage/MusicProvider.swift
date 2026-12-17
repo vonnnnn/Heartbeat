@@ -154,3 +154,14 @@ extension Data {
 func providerLocalized(_ chinese: String, _ english: String) -> String {
     Locale.preferredLanguages.first?.hasPrefix("zh") == true ? chinese : english
 }
+
+/// Switch the active platform (context + account) if needed. Used by the
+/// aggregated recommendation page so tapping another platform's content
+/// just works instead of asking the user to switch first.
+@MainActor
+func switchMusicProviderIfNeeded(_ target: MusicProvider) async {
+    guard MusicProviderContext.shared.current != target else { return }
+    PlayerService.shared.resetForMusicAccountChange()
+    MusicProviderContext.shared.activate(target)
+    await AccountStore.shared.changeProvider(target)
+}

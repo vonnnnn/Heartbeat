@@ -69,7 +69,7 @@ struct HomeDiscoveryTests {
         var fail = false
         var calls: [Int] = []
         let song = try track(8)
-        let model = HomeDiscoveryModel(fetchHome: { _ in [.playlists: .playlists([])] },
+        let model = HomeDiscoveryModel(fetchHome: { _ in .init(contents: [.playlists: .playlists([])]) },
                                        fetchPlaylists: { _ in Issue.record("Server module should win"); return [] },
                                        fetchSongs: { area in
             calls.append(area)
@@ -100,7 +100,7 @@ struct HomeDiscoveryTests {
         var pending: CheckedContinuation<[PlaylistSummary], Error>?
         let song = try track(12)
         let model = HomeDiscoveryModel(
-            fetchHome: { _ in [.trending: .songs([song])] },
+            fetchHome: { _ in .init(contents: [.trending: .songs([song])]) },
             fetchPlaylists: { _ in try await withCheckedThrowingContinuation { pending = $0 } },
             fetchSongs: { _ in [song] })
         let loading = Task { await model.load(loggedIn: false) }
@@ -121,7 +121,7 @@ struct HomeDiscoveryTests {
         var completed = Set<Int>()
         let song = try track(21)
         let model = HomeDiscoveryModel(
-            fetchHome: { _ in [.playlists: .playlists([]), .trending: .songs([song])] },
+            fetchHome: { _ in .init(contents: [.playlists: .playlists([]), .trending: .songs([song])]) },
             fetchPlaylists: { _ in [] },
             fetchSongs: { area in
                 if area == 16 {
@@ -144,19 +144,19 @@ struct HomeDiscoveryTests {
     }
 
     @Test func forcedRefreshRejectsLateEarlierResponse() async throws {
-        var first: CheckedContinuation<[HomeDiscoverySlot: HomeDiscoveryContent], Error>?
+        var first: CheckedContinuation<HomeDiscoveryModel.Aggregated, Error>?
         var count = 0
         let olderSong = try track(1)
         let newerSong = try track(2)
         let model = HomeDiscoveryModel(fetchHome: { _ in
             count += 1
             if count == 1 { return try await withCheckedThrowingContinuation { first = $0 } }
-            return Dictionary(uniqueKeysWithValues: HomeDiscoverySlot.allCases.map { ($0, .songs([newerSong])) })
+            return .init(contents: Dictionary(uniqueKeysWithValues: HomeDiscoverySlot.allCases.map { ($0, .songs([newerSong])) }))
         }, fetchPlaylists: { _ in [] }, fetchSongs: { _ in [] })
         let older = Task { await model.load(loggedIn: false) }
         while first == nil { await Task.yield() }
         await model.load(loggedIn: false, force: true)
-        first?.resume(returning: [.trending: .songs([olderSong])])
+        first?.resume(returning: .init(contents: [.trending: .songs([olderSong])]))
         await older.value
         if case .songs(let songs) = model.contents[.trending] { #expect(songs.map(\.id) == [2]) }
         else { Issue.record("Expected newest response") }
