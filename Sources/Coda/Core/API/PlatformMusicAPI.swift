@@ -346,7 +346,10 @@ final class PlatformMusicAPI {
         let ticket = MusicProviderContext.shared.ticket
         await prepareCatalog()
         try MusicProviderContext.shared.check(ticket)
-        guard var item = catalog.playlists[id], source(item.source) == provider else { throw MusicProviderError.missingTrack }
+        guard var item = catalog.playlists[id] else { throw MusicProviderError.missingTrack }
+        // Aggregated results: read from the item's own platform without
+        // switching the active one (switching resets search/navigation).
+        let provider = source(item.source)
         // Recover collections completed by the server even if an older client
         // reported a failure afterwards. Public and account list IDs differ.
         if provider == .kugou, !catalog.charts.contains(id),
@@ -776,9 +779,10 @@ final class PlatformMusicAPI {
         return .init(songs: songs, albums: albums, artists: artists, playlists: nil, songCount: nil, albumCount: nil, artistCount: nil, playlistCount: nil)
     }
     func artist(id: Int) async throws -> NeteaseAPI.ArtistResponse {
-        guard provider.supports(.artistDetail) else { throw MusicProviderError.unsupported }
         for song in Array(catalog.songs.values) { registerKugouReferences(song) }
-        guard var item = catalog.artists[id], source(item.source) == provider else { throw MusicProviderError.missingTrack }
+        guard var item = catalog.artists[id] else { throw MusicProviderError.missingTrack }
+        let provider = source(item.source)
+        guard provider.supports(.artistDetail) else { throw MusicProviderError.unsupported }
         let ticket = MusicProviderContext.shared.ticket
         if provider == .qishui {
             let (metadata, songs) = try await QishuiMusicAPI.shared.artistDetail(item.id)
@@ -1055,8 +1059,9 @@ extension PlatformMusicAPI {
     }
 
     func artistAlbums(id: Int, limit: Int, offset: Int) async throws -> NeteaseAPI.ArtistAlbumsResponse {
+        guard let artist = catalog.artists[id] else { throw MusicProviderError.missingTrack }
+        let provider = source(artist.source)
         guard provider.supports(.artistAlbums) else { throw MusicProviderError.unsupported }
-        guard let artist = catalog.artists[id], source(artist.source) == provider else { throw MusicProviderError.missingTrack }
         let ticket = MusicProviderContext.shared.ticket
         let items: [ProviderAlbum]
         let hasMore: Bool
@@ -1092,9 +1097,10 @@ extension PlatformMusicAPI {
     }
     /// Album contents are scoped to the service album ID, never its title alone.
     func album(id: Int) async throws -> AlbumDetailResponse {
-        guard provider.supports(.albumDetail) else { throw MusicProviderError.unsupported }
         for song in Array(catalog.songs.values) { registerKugouReferences(song) }
-        guard let item = catalog.albums[id], source(item.source) == provider else { throw MusicProviderError.missingTrack }
+        guard let item = catalog.albums[id] else { throw MusicProviderError.missingTrack }
+        let provider = source(item.source)
+        guard provider.supports(.albumDetail) else { throw MusicProviderError.unsupported }
         let ticket = MusicProviderContext.shared.ticket
         if provider == .qishui {
             let (metadata, artist, songs) = try await QishuiMusicAPI.shared.albumDetail(item.id)

@@ -18,6 +18,18 @@ enum NeteaseAPI {
         return try client.decoded(T.self, from: data)
     }
 
+    /// Aggregated search/detail: a NetEase item opened while another
+    /// platform is current still reads from NetEase, without switching
+    /// the active platform (switching would reset navigation/search).
+    private static func eapiAnyProvider<T: Decodable>(
+        _ type: T.Type, _ path: String, _ payload: [String: Any] = [:]
+    ) async throws -> T {
+        let ticket = MusicProviderContext.shared.ticket
+        let data = try await client.eapi(path, payload)
+        try MusicProviderContext.shared.check(ticket)
+        return try client.decoded(T.self, from: data)
+    }
+
     struct CodeOnly: Decodable {
         let code: Int
     }
@@ -498,10 +510,11 @@ enum NeteaseAPI {
     }
 
     static func playlistDetail(id: Int) async throws -> PlaylistDetailResponse {
-        if MusicProviderContext.shared.current != .netease { return try await PlatformMusicAPI.shared.playlistDetail(id: id) }
-        try MusicProviderContext.shared.requireNetease()
+        // Negative IDs belong to other platforms (aggregated results);
+        // route by the item's own source, not the current platform.
+        if id < 0 { return try await PlatformMusicAPI.shared.playlistDetail(id: id) }
         guard id > 0 else { throw MusicProviderError.missingTrack }
-        return try await eapi(PlaylistDetailResponse.self, "/v6/playlist/detail",
+        return try await eapiAnyProvider(PlaylistDetailResponse.self, "/v6/playlist/detail",
                         ["id": id, "n": 100_000, "s": 8])
     }
 
@@ -1217,10 +1230,9 @@ enum NeteaseAPI {
     // MARK: - Albums
 
     static func album(id: Int) async throws -> AlbumDetailResponse {
-        if MusicProviderContext.shared.current != .netease { return try await PlatformMusicAPI.shared.album(id: id) }
-        try MusicProviderContext.shared.requireNetease()
+        if id < 0 { return try await PlatformMusicAPI.shared.album(id: id) }
         guard id > 0 else { throw MusicProviderError.missingTrack }
-        return try await eapi(AlbumDetailResponse.self, "/v1/album/\(id)")
+        return try await eapiAnyProvider(AlbumDetailResponse.self, "/v1/album/\(id)")
     }
 
     struct NewAlbumsResponse: Decodable {
@@ -1270,10 +1282,9 @@ enum NeteaseAPI {
     }
 
     static func artist(id: Int) async throws -> ArtistResponse {
-        if MusicProviderContext.shared.current != .netease { return try await PlatformMusicAPI.shared.artist(id: id) }
-        try MusicProviderContext.shared.requireNetease()
+        if id < 0 { return try await PlatformMusicAPI.shared.artist(id: id) }
         guard id > 0 else { throw MusicProviderError.missingTrack }
-        return try await eapi(ArtistResponse.self, "/v1/artist/\(id)")
+        return try await eapiAnyProvider(ArtistResponse.self, "/v1/artist/\(id)")
     }
 
     /// Other names Netease records for an artist: aliases ("Joe Hisaishi")
@@ -1299,10 +1310,9 @@ enum NeteaseAPI {
     }
 
     static func artistAlbums(id: Int, limit: Int = 100, offset: Int = 0) async throws -> ArtistAlbumsResponse {
-        if MusicProviderContext.shared.current != .netease { return try await PlatformMusicAPI.shared.artistAlbums(id: id, limit: limit, offset: offset) }
-        try MusicProviderContext.shared.requireNetease()
+        if id < 0 { return try await PlatformMusicAPI.shared.artistAlbums(id: id, limit: limit, offset: offset) }
         guard id > 0 else { throw MusicProviderError.missingTrack }
-        return try await eapi(ArtistAlbumsResponse.self, "/artist/albums/\(id)",
+        return try await eapiAnyProvider(ArtistAlbumsResponse.self, "/artist/albums/\(id)",
                         ["limit": limit, "offset": offset, "total": true])
     }
 
