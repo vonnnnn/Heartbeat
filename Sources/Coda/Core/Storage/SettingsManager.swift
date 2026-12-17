@@ -741,6 +741,6 @@ final class SettingsManager: ObservableObject {
         lockScreenLyricsEnabled =
             defaults.object(forKey: Keys.lockScreenLyrics) as? Bool ?? true
         dynamicIslandTapToOpenEnabled =
-            defaults.object(forKey: Keys.dynamicIslandTapToOpen) as? Bool ?? true
+            defaults.object(forKey: Keys.dynamicIslandTapToOpen) as? Bool ?? false
     }
 }
