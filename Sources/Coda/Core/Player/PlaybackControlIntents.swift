@@ -25,7 +25,7 @@ extension Notification.Name {
 }
 
 @available(iOS 17.0, *)
-struct TogglePlayPauseIntent: LiveActivityIntent {
+struct LiveActivityTogglePlayPauseIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "播放/暂停"
 
     func perform() async throws -> some IntentResult {
@@ -35,7 +35,7 @@ struct TogglePlayPauseIntent: LiveActivityIntent {
 }
 
 @available(iOS 17.0, *)
-struct NextTrackIntent: LiveActivityIntent {
+struct LiveActivityNextTrackIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "下一首"
 
     func perform() async throws -> some IntentResult {
@@ -45,7 +45,7 @@ struct NextTrackIntent: LiveActivityIntent {
 }
 
 @available(iOS 17.0, *)
-struct PreviousTrackIntent: LiveActivityIntent {
+struct LiveActivityPreviousTrackIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "上一首"
 
     func perform() async throws -> some IntentResult {

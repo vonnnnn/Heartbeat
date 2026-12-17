@@ -270,14 +270,14 @@ struct PlaybackControlButtons: View {
 
     var body: some View {
         HStack(spacing: 28) {
-            Button(intent: PreviousTrackIntent()) {
+            Button(intent: LiveActivityPreviousTrackIntent()) {
                 Image(systemName: "backward.fill")
             }
-            Button(intent: TogglePlayPauseIntent()) {
+            Button(intent: LiveActivityTogglePlayPauseIntent()) {
                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                     .font(.title3)
             }
-            Button(intent: NextTrackIntent()) {
+            Button(intent: LiveActivityNextTrackIntent()) {
                 Image(systemName: "forward.fill")
             }
         }
