@@ -22,6 +22,14 @@ final class NowPlayingManager {
     /// any: a mid-song metadata refresh keeps showing it instead of
     /// dropping back to the song name until the next line arrives.
     private var publishedLyric: String?
+#if os(iOS)
+    /// Tiny JPEG cover thumbnail for the Live Activity content state
+    /// (see PlaybackActivityAttributes), and the track it belongs to
+    /// so a late fetch never labels the next song with this cover.
+    private var liveActivityArtwork: Data?
+    private var liveActivityArtworkTrackID: Int?
+    private var liveActivityArtworkTask: Task<Void, Never>?
+#endif
     /// Raw cover bytes of the current track, kept for the iOS 26 Lock Screen
     /// fullscreen artwork (the encoder needs the original data, not a
     /// decoded image).
@@ -337,14 +345,16 @@ final class NowPlayingManager {
             suppressesSystemNowPlaying ? .unknown : .playing
         refreshLikeState()
         #if os(iOS)
-        if #available(iOS 16.2, *) {
-            LiveActivityManager.shared.update(
-                title: track.name,
-                artist: track.artistNames,
-                album: track.album.name,
-                isPlaying: true
-            )
+        if artworkChanged {
+            // A different song must not keep showing the previous
+            // cover on the island while its own thumbnail loads.
+            if liveActivityArtworkTrackID != track.id {
+                liveActivityArtwork = nil
+                liveActivityArtworkTrackID = nil
+            }
+            loadLiveActivityArtwork(for: track)
         }
+        pushLiveActivity(isPlaying: true)
         #endif
 
         if artworkChanged, !publishedPrewarmedArtwork {
@@ -374,12 +384,95 @@ final class NowPlayingManager {
             currentLyric: lyric,
             isEnabled: SettingsManager.shared.lockScreenLyricsEnabled
         )
+        #if os(iOS)
+        // The island / Lock Screen card shows the same line
+        // (NetEase-style); the manager coalesces rapid lines.
+        pushLiveActivity(isPlaying: player?.isPlaying ?? true)
+        #endif
         guard info[MPMediaItemPropertyTitle] as? String != metadata.title
             || info[MPMediaItemPropertyArtist] as? String != metadata.subtitle else { return }
         info[MPMediaItemPropertyTitle] = metadata.title
         info[MPMediaItemPropertyArtist] = metadata.subtitle
         publishNowPlayingInfo()
     }
+
+#if os(iOS)
+    /// Pushes the current track, lyric line and cover thumbnail to
+    /// the Live Activity. The lyric follows the lock-screen lyrics
+    /// setting: turning it off also removes the line from the
+    /// island, leaving title/artist/album.
+    private func pushLiveActivity(isPlaying: Bool) {
+        guard #available(iOS 16.2, *), let track = representedTrack else { return }
+        LiveActivityManager.shared.update(
+            title: track.name,
+            artist: track.artistNames,
+            album: track.album.name,
+            isPlaying: isPlaying,
+            lyric: SettingsManager.shared.lockScreenLyricsEnabled
+                ? publishedLyric : nil,
+            artwork: liveActivityArtworkTrackID == track.id
+                ? liveActivityArtwork : nil
+        )
+    }
+
+    /// Fetches a small cover and shrinks it to a JPEG that fits the
+    /// Live Activity content-state budget (~4 KB total, base64
+    /// included), then republishes the activity with it. Failure
+    /// just leaves the waveform placeholder.
+    private func loadLiveActivityArtwork(for track: Track) {
+        liveActivityArtworkTask?.cancel()
+        guard let url = track.album.picUrl?.resizedImageURL(160) else { return }
+        liveActivityArtworkTask = Task { [weak self] in
+            guard let image = await ImageCache.shared.image(for: url),
+                  !Task.isCancelled, let self,
+                  self.representedTrackID == track.id,
+                  let thumbnail = Self.liveActivityThumbnail(from: image)
+            else { return }
+            self.liveActivityArtwork = thumbnail
+            self.liveActivityArtworkTrackID = track.id
+            self.pushLiveActivity(isPlaying: self.player?.isPlaying ?? true)
+        }
+    }
+
+    /// Center-cropped square JPEG, stepping size/quality down until
+    /// it fits the byte budget. 72 px stays recognisable at the
+    /// expanded island's ~44 pt cover and the Lock Screen card.
+    private static func liveActivityThumbnail(from image: UIImage) -> Data? {
+        let budget = 2_300
+        for side in [72, 60, 48] {
+            let size = CGSize(width: side, height: side)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.opaque = true
+            let rendered = UIGraphicsImageRenderer(
+                size: size, format: format
+            ).image { _ in
+                let scale = max(
+                    size.width / image.size.width,
+                    size.height / image.size.height
+                )
+                let drawSize = CGSize(
+                    width: image.size.width * scale,
+                    height: image.size.height * scale
+                )
+                image.draw(in: CGRect(
+                    x: (size.width - drawSize.width) / 2,
+                    y: (size.height - drawSize.height) / 2,
+                    width: drawSize.width,
+                    height: drawSize.height
+                ))
+            }
+            for quality in [0.55, 0.45, 0.35, 0.25] {
+                if let data = rendered.jpegData(
+                    compressionQuality: quality
+                ), data.count <= budget {
+                    return data
+                }
+            }
+        }
+        return nil
+    }
+#endif
 
     /// The plain cover fetch the lock screen has always used: 1024px through
     /// the shared image cache. Used whenever the fullscreen-artwork setting
@@ -833,14 +926,7 @@ final class NowPlayingManager {
         MPNowPlayingInfoCenter.default().playbackState =
             suppressesSystemNowPlaying ? .unknown : (rate > 0 ? .playing : .paused)
         #if os(iOS)
-        if #available(iOS 16.2, *), let track = representedTrack {
-            LiveActivityManager.shared.update(
-                title: track.name,
-                artist: track.artistNames,
-                album: track.album.name,
-                isPlaying: rate > 0
-            )
-        }
+        pushLiveActivity(isPlaying: rate > 0)
         #endif
         #if os(iOS)
         if #available(iOS 26.0, *), rate == 0 {
@@ -865,6 +951,12 @@ final class NowPlayingManager {
         representedTrack = nil
         publishedLyric = nil
         artworkData = nil
+        #if os(iOS)
+        liveActivityArtworkTask?.cancel()
+        liveActivityArtworkTask = nil
+        liveActivityArtwork = nil
+        liveActivityArtworkTrackID = nil
+        #endif
         info = [:]
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         MPNowPlayingInfoCenter.default().playbackState = .stopped

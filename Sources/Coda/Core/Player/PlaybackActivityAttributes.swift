@@ -16,6 +16,20 @@ struct PlaybackActivityAttributes: ActivityAttributes {
         var title: String
         var artist: String
         var isPlaying: Bool
+        /// Current lyric line, NetEase-style: shown in the expanded
+        /// island and on the Lock Screen card, with a fragment in the
+        /// compact trailing slot. Nil when no synced lyric is
+        /// available (or lock-screen lyrics are turned off) — the
+        /// surfaces then show title/artist/album only.
+        var lyric: String?
+        /// Album cover as a tiny JPEG thumbnail. There is no App
+        /// Group between the app and the widget extension (adding
+        /// one risks the re-signing flow), so the cover rides inside
+        /// the content state. ActivityKit caps attributes + state at
+        /// ~4 KB and `Data` is base64 in the JSON payload, so the
+        /// producer keeps this at or below ~2.3 KB raw; nil falls
+        /// back to a waveform placeholder.
+        var artwork: Data?
     }
 
     var album: String

@@ -1,6 +1,7 @@
 import ActivityKit
 import AppIntents
 import SwiftUI
+import UIKit
 import WidgetKit
 
 @main
@@ -14,18 +15,19 @@ struct HeartbeatWidgets: WidgetBundle {
     }
 }
 
-/// Playback Live Activity: Dynamic Island (expanded / compact /
-/// minimal) and Lock Screen. Every surface links to heartbeat://open
-/// so tapping returns to the app.
+/// Playback Live Activity in the NetEase Cloud Music style:
+/// compact island is round cover (leading) + lyric fragment /
+/// waveform (trailing); the expanded island and the Lock Screen
+/// card show cover, title/artist, the current lyric line and
+/// playback controls. Every surface links to heartbeat://open so
+/// tapping returns to the app.
 @available(iOS 16.1, *)
 struct PlaybackLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: PlaybackActivityAttributes.self) { context in
-            // Lock Screen / banner
+            // Lock Screen / banner card
             HStack(spacing: 12) {
-                Image(systemName: context.state.isPlaying ? "waveform" : "pause.fill")
-                    .font(.title3)
-                    .foregroundStyle(.pink)
+                CoverArtwork(data: context.state.artwork, side: 56, cornerRadius: 8)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(context.state.title)
                         .font(.headline)
@@ -34,8 +36,15 @@ struct PlaybackLiveActivity: Widget {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                    Text(context.state.lyric ?? context.attributes.album)
+                        .font(.subheadline)
+                        .foregroundStyle(
+                            context.state.lyric == nil
+                                ? Color.secondary : Color.pink
+                        )
+                        .lineLimit(1)
                 }
-                Spacer()
+                Spacer(minLength: 0)
                 if #available(iOS 17.0, *) {
                     PlaybackControlButtons(isPlaying: context.state.isPlaying)
                 }
@@ -47,8 +56,9 @@ struct PlaybackLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Image(systemName: context.state.isPlaying ? "waveform" : "pause.fill")
-                        .foregroundStyle(.pink)
+                    CoverArtwork(
+                        data: context.state.artwork, side: 44, cornerRadius: 6
+                    )
                 }
                 DynamicIslandExpandedRegion(.center) {
                     VStack(spacing: 2) {
@@ -62,27 +72,83 @@ struct PlaybackLiveActivity: Widget {
                     }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Image(systemName: "music.note")
-                        .foregroundStyle(.pink)
+                    Image(
+                        systemName: context.state.isPlaying
+                            ? "waveform" : "pause.fill"
+                    )
+                    .foregroundStyle(.pink)
                 }
-                if #available(iOS 17.0, *) {
-                    DynamicIslandExpandedRegion(.bottom) {
-                        PlaybackControlButtons(isPlaying: context.state.isPlaying)
+                DynamicIslandExpandedRegion(.bottom) {
+                    VStack(spacing: 8) {
+                        if let lyric = context.state.lyric {
+                            Text(lyric)
+                                .font(.subheadline)
+                                .foregroundStyle(.pink)
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity)
+                        }
+                        if #available(iOS 17.0, *) {
+                            PlaybackControlButtons(
+                                isPlaying: context.state.isPlaying
+                            )
                             .frame(maxWidth: .infinity)
+                        }
                     }
                 }
             } compactLeading: {
-                Image(systemName: context.state.isPlaying ? "waveform" : "pause.fill")
-                    .foregroundStyle(.pink)
+                CoverArtwork(
+                    data: context.state.artwork, side: 24, cornerRadius: 12
+                )
             } compactTrailing: {
-                Image(systemName: "music.note")
+                if context.state.isPlaying, let lyric = context.state.lyric {
+                    Text(lyric)
+                        .font(.caption2)
+                        .foregroundStyle(.pink)
+                        .lineLimit(1)
+                        .frame(maxWidth: 52, alignment: .leading)
+                } else {
+                    Image(
+                        systemName: context.state.isPlaying
+                            ? "waveform" : "pause.fill"
+                    )
                     .foregroundStyle(.pink)
+                }
             } minimal: {
-                Image(systemName: context.state.isPlaying ? "waveform" : "pause.fill")
-                    .foregroundStyle(.pink)
+                CoverArtwork(
+                    data: context.state.artwork, side: 20, cornerRadius: 10
+                )
             }
             .widgetURL(URL(string: "heartbeat://open"))
         }
+    }
+}
+
+/// Album cover thumbnail carried in the content state, with a
+/// waveform placeholder until it arrives (or if it never fits the
+/// size budget).
+@available(iOS 16.1, *)
+struct CoverArtwork: View {
+    let data: Data?
+    let side: CGFloat
+    let cornerRadius: CGFloat
+
+    var body: some View {
+        Group {
+            if let data, let image = UIImage(data: data) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                ZStack {
+                    Color.pink.opacity(0.25)
+                    Image(systemName: "waveform")
+                        .foregroundStyle(.pink)
+                        .font(.system(size: side * 0.45))
+                }
+            }
+        }
+        .frame(width: side, height: side)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
     }
 }
 
