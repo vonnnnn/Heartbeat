@@ -30,6 +30,18 @@ struct PlaybackActivityAttributes: ActivityAttributes {
         /// producer keeps this at or below ~2.3 KB raw; nil falls
         /// back to a waveform placeholder.
         var artwork: Data?
+        /// Playback progress anchor for the Lock Screen card's
+        /// NetEase-style progress bar: while playing, the bar is a
+        /// `ProgressView(timerInterval:)` from `progressStart`
+        /// (the wall-clock moment the track position was zero) to
+        /// `progressEnd`, so it advances on its own without
+        /// per-second ActivityKit updates. The anchor only moves
+        /// on track change, pause/resume or a seek. While paused
+        /// both dates are nil and `pausedProgress` (0...1) drives
+        /// a static bar.
+        var progressStart: Date?
+        var progressEnd: Date?
+        var pausedProgress: Double?
     }
 
     var album: String

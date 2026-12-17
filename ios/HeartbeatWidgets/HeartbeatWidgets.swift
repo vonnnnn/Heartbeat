@@ -25,32 +25,58 @@ struct HeartbeatWidgets: WidgetBundle {
 struct PlaybackLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: PlaybackActivityAttributes.self) { context in
-            // Lock Screen / banner card
-            HStack(spacing: 12) {
-                CoverArtwork(data: context.state.artwork, side: 56, cornerRadius: 8)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(context.state.title)
-                        .font(.headline)
-                        .lineLimit(1)
-                    Text(context.state.artist)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Text(context.state.lyric ?? context.attributes.album)
-                        .font(.subheadline)
-                        .foregroundStyle(
-                            context.state.lyric == nil
-                                ? Color.secondary : Color.pink
+            // Lock Screen / banner card, NetEase immersive style:
+            // the cover fills the whole card (blurred, under a
+            // dark gradient), with cover + title/artist/lyric,
+            // progress and controls along the bottom. This is as
+            // close to the system fullscreen artwork as a Live
+            // Activity gets — the true fullscreen cover needs
+            // nowPlayingInfo, which the tap-to-open setting
+            // withholds.
+            ZStack(alignment: .bottomLeading) {
+                LockScreenCoverBackground(data: context.state.artwork)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 12) {
+                        CoverArtwork(
+                            data: context.state.artwork,
+                            side: 64,
+                            cornerRadius: 8
                         )
-                        .lineLimit(1)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(context.state.title)
+                                .font(.headline)
+                                .lineLimit(1)
+                            Text(context.state.artist)
+                                .font(.subheadline)
+                                .foregroundStyle(.white.opacity(0.75))
+                                .lineLimit(1)
+                            Text(
+                                context.state.lyric
+                                    ?? context.attributes.album
+                            )
+                            .font(.subheadline)
+                            .foregroundStyle(
+                                context.state.lyric == nil
+                                    ? Color.white.opacity(0.6) : Color.pink
+                            )
+                            .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    LockScreenProgress(state: context.state)
+                    if #available(iOS 17.0, *) {
+                        PlaybackControlButtons(
+                            isPlaying: context.state.isPlaying
+                        )
+                        .frame(maxWidth: .infinity)
+                    }
                 }
-                Spacer(minLength: 0)
-                if #available(iOS 17.0, *) {
-                    PlaybackControlButtons(isPlaying: context.state.isPlaying)
-                }
+                .padding(14)
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.45), radius: 4, y: 1)
             }
-            .padding()
-            .activityBackgroundTint(Color.black.opacity(0.6))
+            .frame(height: 176)
+            .activityBackgroundTint(Color.black)
             .activitySystemActionForegroundColor(.white)
             .widgetURL(URL(string: "heartbeat://open"))
         } dynamicIsland: { context in
@@ -79,21 +105,10 @@ struct PlaybackLiveActivity: Widget {
                     .foregroundStyle(.pink)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(spacing: 8) {
-                        if let lyric = context.state.lyric {
-                            Text(lyric)
-                                .font(.subheadline)
-                                .foregroundStyle(.pink)
-                                .lineLimit(1)
-                                .frame(maxWidth: .infinity)
-                        }
-                        if #available(iOS 17.0, *) {
-                            PlaybackControlButtons(
-                                isPlaying: context.state.isPlaying
-                            )
-                            .frame(maxWidth: .infinity)
-                        }
-                    }
+                    // Extracted into its own view: the
+                    // DynamicIslandExpandedContentBuilder rejects
+                    // control flow (if let / if #available) inline.
+                    ExpandedIslandBottom(state: context.state)
                 }
             } compactLeading: {
                 CoverArtwork(
@@ -120,6 +135,100 @@ struct PlaybackLiveActivity: Widget {
             }
             .widgetURL(URL(string: "heartbeat://open"))
         }
+    }
+}
+
+/// Expanded island bottom region: lyric line + controls.
+@available(iOS 16.1, *)
+struct ExpandedIslandBottom: View {
+    let state: PlaybackActivityAttributes.ContentState
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if let lyric = state.lyric {
+                Text(lyric)
+                    .font(.subheadline)
+                    .foregroundStyle(.pink)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+            }
+            if #available(iOS 17.0, *) {
+                PlaybackControlButtons(isPlaying: state.isPlaying)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+    }
+}
+
+/// Full-bleed cover background for the Lock Screen card: the
+/// thumbnail is far too small to show sharp at card size, so it
+/// is blurred and darkened under a bottom gradient — the
+/// NetEase immersive look, and the blur hides the softness.
+@available(iOS 16.1, *)
+struct LockScreenCoverBackground: View {
+    let data: Data?
+
+    var body: some View {
+        ZStack {
+            Color.black
+            if let data, let image = UIImage(data: data) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .scaleEffect(1.25)
+                    .blur(radius: 22)
+            } else {
+                LinearGradient(
+                    colors: [.pink.opacity(0.45), .black],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
+            LinearGradient(
+                colors: [
+                    .black.opacity(0.15),
+                    .black.opacity(0.45),
+                    .black.opacity(0.78),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+        .clipped()
+    }
+}
+
+/// NetEase-style progress row for the Lock Screen card: elapsed
+/// time, bar, remaining time. While playing the bar and times
+/// are timer-driven from the anchor dates, so they advance
+/// without ActivityKit updates; paused shows a static bar.
+@available(iOS 16.1, *)
+struct LockScreenProgress: View {
+    let state: PlaybackActivityAttributes.ContentState
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if state.isPlaying,
+               let start = state.progressStart,
+               let end = state.progressEnd, end > start {
+                Text(start, style: .timer)
+                ProgressView(
+                    timerInterval: start...end,
+                    countsDown: false
+                ) {
+                    EmptyView()
+                } currentValueLabel: {
+                    EmptyView()
+                }
+                Text(end, style: .timer)
+            } else {
+                ProgressView(value: state.pausedProgress ?? 0)
+            }
+        }
+        .font(.caption2.monospacedDigit())
+        .foregroundStyle(.white.opacity(0.85))
+        .tint(.white)
+        .frame(height: 14)
     }
 }
 

@@ -38,7 +38,10 @@ final class LiveActivityManager {
         album: String,
         isPlaying: Bool,
         lyric: String? = nil,
-        artwork: Data? = nil
+        artwork: Data? = nil,
+        progressStart: Date? = nil,
+        progressEnd: Date? = nil,
+        pausedProgress: Double? = nil
     ) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let state = PlaybackActivityAttributes.ContentState(
@@ -46,7 +49,10 @@ final class LiveActivityManager {
             artist: artist,
             isPlaying: isPlaying,
             lyric: lyric,
-            artwork: artwork
+            artwork: artwork,
+            progressStart: progressStart,
+            progressEnd: progressEnd,
+            pausedProgress: pausedProgress
         )
         if state == lastState, album == lastAlbum, activity != nil {
             return

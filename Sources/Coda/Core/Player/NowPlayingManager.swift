@@ -29,6 +29,16 @@ final class NowPlayingManager {
     private var liveActivityArtwork: Data?
     private var liveActivityArtworkTrackID: Int?
     private var liveActivityArtworkTask: Task<Void, Never>?
+    /// Progress anchor for the Lock Screen card (see
+    /// PlaybackActivityAttributes): recomputed only on track
+    /// change, pause/resume or a seek, so the frequent
+    /// elapsed-time updates dedupe away in LiveActivityManager
+    /// instead of spamming ActivityKit.
+    private var representedDuration: TimeInterval = 0
+    private var liveActivityProgressStart: Date?
+    private var liveActivityProgressEnd: Date?
+    private var liveActivityPausedProgress: Double?
+    private var liveActivityAnchorTrackID: Int?
 #endif
     /// Raw cover bytes of the current track, kept for the iOS 26 Lock Screen
     /// fullscreen artwork (the encoder needs the original data, not a
@@ -261,6 +271,15 @@ final class NowPlayingManager {
         let isSameTrack = representedTrackID == track.id
         representedTrackID = track.id
         representedTrack = track
+        #if os(iOS)
+        representedDuration = duration
+        if !isSameTrack {
+            liveActivityProgressStart = nil
+            liveActivityProgressEnd = nil
+            liveActivityPausedProgress = nil
+            liveActivityAnchorTrackID = nil
+        }
+        #endif
         if artworkChanged {
             artworkTask?.cancel()
             artworkData = nil
@@ -354,7 +373,7 @@ final class NowPlayingManager {
             }
             loadLiveActivityArtwork(for: track)
         }
-        pushLiveActivity(isPlaying: true)
+        pushLiveActivity(isPlaying: true, elapsed: isSameTrack ? nil : 0)
         #endif
 
         if artworkChanged, !publishedPrewarmedArtwork {
@@ -401,8 +420,39 @@ final class NowPlayingManager {
     /// the Live Activity. The lyric follows the lock-screen lyrics
     /// setting: turning it off also removes the line from the
     /// island, leaving title/artist/album.
-    private func pushLiveActivity(isPlaying: Bool) {
+    private func pushLiveActivity(isPlaying: Bool, elapsed: TimeInterval? = nil) {
         guard #available(iOS 16.2, *), let track = representedTrack else { return }
+        // Maintain the progress anchor: while playing it only moves
+        // when the reported position disagrees with it by more
+        // than two seconds (track change, resume, seek); the
+        // per-second elapsed updates then produce an identical
+        // state and are deduplicated by the manager.
+        if isPlaying {
+            liveActivityPausedProgress = nil
+            if let elapsed, representedDuration > 0 {
+                let candidateStart = Date().addingTimeInterval(-elapsed)
+                if liveActivityAnchorTrackID != track.id
+                    || liveActivityProgressStart == nil
+                    || abs(
+                        liveActivityProgressStart!
+                            .timeIntervalSince(candidateStart)
+                    ) > 2 {
+                    liveActivityProgressStart = candidateStart
+                    liveActivityProgressEnd = candidateStart
+                        .addingTimeInterval(representedDuration)
+                    liveActivityAnchorTrackID = track.id
+                }
+            }
+        } else {
+            if let elapsed, representedDuration > 0 {
+                liveActivityPausedProgress = min(
+                    max(elapsed / representedDuration, 0), 1
+                )
+            }
+            liveActivityProgressStart = nil
+            liveActivityProgressEnd = nil
+            liveActivityAnchorTrackID = nil
+        }
         LiveActivityManager.shared.update(
             title: track.name,
             artist: track.artistNames,
@@ -411,7 +461,10 @@ final class NowPlayingManager {
             lyric: SettingsManager.shared.lockScreenLyricsEnabled
                 ? publishedLyric : nil,
             artwork: liveActivityArtworkTrackID == track.id
-                ? liveActivityArtwork : nil
+                ? liveActivityArtwork : nil,
+            progressStart: liveActivityProgressStart,
+            progressEnd: liveActivityProgressEnd,
+            pausedProgress: liveActivityPausedProgress
         )
     }
 
@@ -421,7 +474,7 @@ final class NowPlayingManager {
     /// just leaves the waveform placeholder.
     private func loadLiveActivityArtwork(for track: Track) {
         liveActivityArtworkTask?.cancel()
-        guard let url = track.album.picUrl?.resizedImageURL(160) else { return }
+        guard let url = track.album.picUrl?.resizedImageURL(320) else { return }
         liveActivityArtworkTask = Task { [weak self] in
             guard let image = await ImageCache.shared.image(for: url),
                   !Task.isCancelled, let self,
@@ -435,11 +488,13 @@ final class NowPlayingManager {
     }
 
     /// Center-cropped square JPEG, stepping size/quality down until
-    /// it fits the byte budget. 72 px stays recognisable at the
-    /// expanded island's ~44 pt cover and the Lock Screen card.
+    /// it fits the byte budget. The Lock Screen card blows this up
+    /// as a blurred full-bleed background behind a ~64 pt cover,
+    /// so prefer more pixels at lower quality: blur hides the
+    /// compression, and 112 px stays recognisable as the cover.
     private static func liveActivityThumbnail(from image: UIImage) -> Data? {
         let budget = 2_300
-        for side in [72, 60, 48] {
+        for side in [112, 96, 80, 64] {
             let size = CGSize(width: side, height: side)
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
@@ -462,7 +517,7 @@ final class NowPlayingManager {
                     height: drawSize.height
                 ))
             }
-            for quality in [0.55, 0.45, 0.35, 0.25] {
+            for quality in [0.42, 0.34, 0.26, 0.18] {
                 if let data = rendered.jpegData(
                     compressionQuality: quality
                 ), data.count <= budget {
@@ -926,7 +981,7 @@ final class NowPlayingManager {
         MPNowPlayingInfoCenter.default().playbackState =
             suppressesSystemNowPlaying ? .unknown : (rate > 0 ? .playing : .paused)
         #if os(iOS)
-        pushLiveActivity(isPlaying: rate > 0)
+        pushLiveActivity(isPlaying: rate > 0, elapsed: elapsed)
         #endif
         #if os(iOS)
         if #available(iOS 26.0, *), rate == 0 {
@@ -956,6 +1011,11 @@ final class NowPlayingManager {
         liveActivityArtworkTask = nil
         liveActivityArtwork = nil
         liveActivityArtworkTrackID = nil
+        representedDuration = 0
+        liveActivityProgressStart = nil
+        liveActivityProgressEnd = nil
+        liveActivityPausedProgress = nil
+        liveActivityAnchorTrackID = nil
         #endif
         info = [:]
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
