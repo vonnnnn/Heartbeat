@@ -264,6 +264,9 @@ final class SettingsManager: ObservableObject {
         static let lockScreenFullScreenArtwork = "settings.lockScreenFullScreenArtwork"
         /// Whether the Lock Screen shows the current lyric line as the Now Playing title.
         static let lockScreenLyrics = "settings.lockScreenLyrics"
+        /// Whether tapping the Dynamic Island returns to the app via our
+        /// own Live Activity instead of the system Now Playing island.
+        static let dynamicIslandTapToOpen = "settings.dynamicIslandTapToOpen"
         static let enableAudioCache = "settings.enableAudioCache"
         static let audioCacheSizeMB = "settings.audioCacheSizeMB"
         static let audioCacheAutomatic = "settings.audioCacheAutomatic"
@@ -634,6 +637,23 @@ final class SettingsManager: ObservableObject {
         }
     }
 
+    /// Whether the Dynamic Island / Lock Screen presence is our own
+    /// Live Activity (tap returns to the app) instead of the system
+    /// Now Playing island. On by default: in re-signed builds the
+    /// system island expands on tap but does not return to the app,
+    /// and it covers our Live Activity. Turning this on suppresses
+    /// the system Now Playing info, so the Lock Screen / Control
+    /// Center system playback card goes away with it; remote commands
+    /// (headphone buttons) stay registered either way.
+    @Published var dynamicIslandTapToOpenEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(
+                dynamicIslandTapToOpenEnabled,
+                forKey: Keys.dynamicIslandTapToOpen
+            )
+        }
+    }
+
     private init() {
         let defaults = UserDefaults.standard
         audioQuality = defaults.string(forKey: Keys.quality).flatMap(AudioQuality.init(rawValue:)) ?? .exhigh
@@ -720,5 +740,7 @@ final class SettingsManager: ObservableObject {
             defaults.object(forKey: Keys.lockScreenFullScreenArtwork) as? Bool ?? false
         lockScreenLyricsEnabled =
             defaults.object(forKey: Keys.lockScreenLyrics) as? Bool ?? true
+        dynamicIslandTapToOpenEnabled =
+            defaults.object(forKey: Keys.dynamicIslandTapToOpen) as? Bool ?? true
     }
 }

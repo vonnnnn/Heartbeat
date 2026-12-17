@@ -12,6 +12,7 @@ final class NowPlayingManager {
     static let shared = NowPlayingManager()
 
     private weak var player: PlayerService?
+    private var controlIntentObservers: [NSObjectProtocol] = []
     private var artworkTask: Task<Void, Never>?
     private var playbackStateCancellables: Set<AnyCancellable> = []
     private var info: [String: Any] = [:]
@@ -59,6 +60,44 @@ final class NowPlayingManager {
 
     private init() {}
 
+    /// Whether the system Now Playing info is withheld so our own
+    /// Live Activity owns the Dynamic Island / Lock Screen and
+    /// tapping it returns to the app. In re-signed builds the system
+    /// island expands on tap but never returns, and it covers the
+    /// Live Activity — so with the setting on (the default) we keep
+    /// building `info` internally (toggling off republishes it
+    /// instantly) but never hand it to the system. Remote commands
+    /// stay registered, so headphone buttons keep working; the Lock
+    /// Screen / Control Center system playback card is the tradeoff.
+    /// iOS only: macOS has no Dynamic Island to reclaim.
+    private var suppressesSystemNowPlaying: Bool {
+        #if os(iOS)
+        SettingsManager.shared.dynamicIslandTapToOpenEnabled
+        #else
+        false
+        #endif
+    }
+
+    /// The single write path to the system Now Playing center.
+    private func publishNowPlayingInfo() {
+        MPNowPlayingInfoCenter.default().nowPlayingInfo =
+            suppressesSystemNowPlaying ? nil : info
+    }
+
+    /// Re-applies the Dynamic Island tap-to-open setting to the
+    /// current song, e.g. when the toggle flips: enabling clears the
+    /// system island so the Live Activity shows; disabling brings
+    /// the system Now Playing card (and its island) back.
+    func applyDynamicIslandTapPreference() {
+        publishNowPlayingInfo()
+        if suppressesSystemNowPlaying {
+            MPNowPlayingInfoCenter.default().playbackState = .unknown
+        } else if representedTrackID != nil {
+            MPNowPlayingInfoCenter.default().playbackState =
+                (player?.isPlaying ?? false) ? .playing : .paused
+        }
+    }
+
     func attach(to player: PlayerService) {
         self.player = player
         playbackStateCancellables.removeAll()
@@ -94,6 +133,30 @@ final class NowPlayingManager {
             player?.seek(to: event.positionTime)
             return .success
         }
+
+        #if os(iOS)
+        // Live Activity control buttons (Dynamic Island expanded /
+        // Lock Screen). Their LiveActivityIntents run in this process
+        // and post these notifications; see PlaybackControlIntents.
+        controlIntentObservers.forEach(NotificationCenter.default.removeObserver)
+        controlIntentObservers = [
+            NotificationCenter.default.addObserver(
+                forName: .heartbeatTogglePlayPause, object: nil, queue: .main
+            ) { [weak player] _ in
+                Task { @MainActor in player?.togglePlayPause() }
+            },
+            NotificationCenter.default.addObserver(
+                forName: .heartbeatNextTrack, object: nil, queue: .main
+            ) { [weak player] _ in
+                Task { @MainActor in player?.next() }
+            },
+            NotificationCenter.default.addObserver(
+                forName: .heartbeatPreviousTrack, object: nil, queue: .main
+            ) { [weak player] _ in
+                Task { @MainActor in player?.previous() }
+            },
+        ]
+        #endif
 
         // Like feedback (Control Center long-press / CarPlay; isActive = hearted)
         center.likeCommand.isEnabled = true
@@ -269,8 +332,9 @@ final class NowPlayingManager {
         } else if !isSameTrack {
             publishedLyric = nil
         }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-        MPNowPlayingInfoCenter.default().playbackState = .playing
+        publishNowPlayingInfo()
+        MPNowPlayingInfoCenter.default().playbackState =
+            suppressesSystemNowPlaying ? .unknown : .playing
         refreshLikeState()
         #if os(iOS)
         if #available(iOS 16.2, *) {
@@ -314,7 +378,7 @@ final class NowPlayingManager {
             || info[MPMediaItemPropertyArtist] as? String != metadata.subtitle else { return }
         info[MPMediaItemPropertyTitle] = metadata.title
         info[MPMediaItemPropertyArtist] = metadata.subtitle
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        publishNowPlayingInfo()
     }
 
     /// The plain cover fetch the lock screen has always used: 1024px through
@@ -362,7 +426,7 @@ final class NowPlayingManager {
                 }
                 #endif
                 self.info[MPMediaItemPropertyArtwork] = artwork
-                MPNowPlayingInfoCenter.default().nowPlayingInfo = self.info
+                self.publishNowPlayingInfo()
             }
             if let image = await ImageCache.shared.image(for: url, onCachedImage: apply) {
                 apply(image)
@@ -457,7 +521,7 @@ final class NowPlayingManager {
                     self.pendingSquareArtwork = nil
                     self.pendingSquareTrackID = nil
                     self.info[MPMediaItemPropertyArtwork] = artwork
-                    MPNowPlayingInfoCenter.default().nowPlayingInfo = self.info
+                    self.publishNowPlayingInfo()
                 }
             } catch {
                 // No cover at all is worse than a low-resolution one: fall
@@ -539,7 +603,7 @@ final class NowPlayingManager {
         info.removeValue(forKey: MPNowPlayingInfoProperty3x4AnimatedArtwork)
         lockScreenArtworkRequestID = nil
         if representedTrackID != nil {
-            MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+            publishNowPlayingInfo()
         }
     }
 
@@ -671,7 +735,7 @@ final class NowPlayingManager {
             previewImage: previewImage,
             fallbackImage: fallbackImage
         )
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        publishNowPlayingInfo()
         // The artwork is on screen from here on: protect its
         // file now, instead of only when the system gets around
         // to requesting the video (see `noteArtworkPublished`).
@@ -765,8 +829,9 @@ final class NowPlayingManager {
         #endif
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsed
         info[MPNowPlayingInfoPropertyPlaybackRate] = rate
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-        MPNowPlayingInfoCenter.default().playbackState = rate > 0 ? .playing : .paused
+        publishNowPlayingInfo()
+        MPNowPlayingInfoCenter.default().playbackState =
+            suppressesSystemNowPlaying ? .unknown : (rate > 0 ? .playing : .paused)
         #if os(iOS)
         if #available(iOS 16.2, *), let track = representedTrack {
             LiveActivityManager.shared.update(

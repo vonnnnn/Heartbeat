@@ -59,6 +59,7 @@ targets:
     sources:
       - path: HeartbeatWidgets/HeartbeatWidgets.swift
       - path: ../Sources/Coda/Core/Player/PlaybackActivityAttributes.swift
+      - path: ../Sources/Coda/Core/Player/PlaybackControlIntents.swift
     settings:
       base:
         # Project-level xcconfig sets PRODUCT_NAME=Heartbeat for every target;

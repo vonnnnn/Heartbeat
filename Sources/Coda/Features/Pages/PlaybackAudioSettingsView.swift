@@ -88,6 +88,20 @@ struct PlaybackAudioSettingsView: View {
                 }
             }
 
+            if #available(iOS 16.1, *) {
+                Section {
+                    Toggle("灵动岛点按跳回", isOn: $settings.dynamicIslandTapToOpenEnabled)
+                    .onChange(of: settings.dynamicIslandTapToOpenEnabled) { _ in ButtonHaptics.tap() }
+                        .onChange(of: settings.dynamicIslandTapToOpenEnabled) {
+                            NowPlayingManager.shared.applyDynamicIslandTapPreference()
+                        }
+                } header: {
+                    Text("灵动岛")
+                } footer: {
+                    Text("开启后灵动岛和锁屏显示 Heartbeat 自己的播放活动，点按可跳回应用，展开后可播放/暂停、切歌；代价是系统锁屏/控制中心的播放卡片（含锁屏歌词、全屏封面）不再显示。关闭则恢复系统播放卡片，但点灵动岛可能跳不回应用。耳机按键不受影响。")
+                }
+            }
+
             Section {
                 // No tap gesture on this row (Form NavigationLink — see
                 // SettingsView); the push tick comes from onAppear.
