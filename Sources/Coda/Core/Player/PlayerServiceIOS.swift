@@ -370,11 +370,7 @@ final class PlayerService: ObservableObject {
             object: AVAudioSession.sharedInstance(), queue: .main
         ) { [weak self] note in
             MainActor.assumeIsolated {
-                guard let self,
-                      let reasonValue = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
-                      let reason = AVAudioSession.RouteChangeReason(rawValue: reasonValue),
-                      reason == .oldDeviceUnavailable, self.isPlaying else { return }
-                self.pause()
+                self?.handleRouteChange(note)
             }
         }
         #endif
@@ -527,13 +523,42 @@ final class PlayerService: ObservableObject {
         NowPlayingManager.shared.updateElapsed(progress, rate: isPlaying ? 1 : 0)
     }
 
+    /// Pause when the headphones go away. Unplugging or disconnecting
+    /// reports .oldDeviceUnavailable; taking one Bluetooth bud out often
+    /// only reconfigures the route (the output falls back to the speaker
+    /// or the other bud), so also compare the previous route's outputs
+    /// with the current ones. Route changes that keep the same headphone
+    /// output (track/platform switches, category changes) don't pause.
+    private func handleRouteChange(_ note: Notification) {
+        guard isPlaying || engine.state == .playing || engine.state == .loading else { return }
+        let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt)
+            .flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
+        if reason == .oldDeviceUnavailable {
+            pause()
+            return
+        }
+        guard reason == .routeConfigurationChange || reason == .override || reason == .unknown,
+              let previous = note.userInfo?[AVAudioSessionRouteChangePreviousRouteKey]
+                as? AVAudioSessionRouteDescription else { return }
+        let headphonePorts: Set<AVAudioSession.Port> = [.headphones, .bluetoothA2DP, .bluetoothLE, .bluetoothHFP, .usbAudio]
+        let previousHeadphones = previous.outputs.filter { headphonePorts.contains($0.portType) }
+        guard !previousHeadphones.isEmpty else { return }
+        let currentUIDs = Set(AVAudioSession.sharedInstance().currentRoute.outputs.map(\.uid))
+        // The headphone device that was playing is gone from the route
+        // (bud removed / disconnected) and audio would fall back to the
+        // speaker: pause instead of blasting out loud.
+        if previousHeadphones.allSatisfy({ !currentUIDs.contains($0.uid) }) {
+            pause()
+        }
+    }
+
     private func handleAudioInterruption(_ note: Notification) {
         guard let typeValue = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
               let type = AVAudioSession.InterruptionType(rawValue: typeValue) else { return }
         switch type {
         case .began:
-            wasPlayingBeforeInterruption = isPlaying
-            if isPlaying {
+            wasPlayingBeforeInterruption = isPlaying || engine.state == .playing || engine.state == .loading
+            if wasPlayingBeforeInterruption {
                 // Freeze decoding too, so resume can restart the hardware after
                 // the system releases our audio session.
                 engine.pause()

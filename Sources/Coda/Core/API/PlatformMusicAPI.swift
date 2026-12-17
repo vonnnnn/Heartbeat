@@ -685,11 +685,20 @@ final class PlatformMusicAPI {
         }
         try MusicProviderContext.shared.check(ticket)
     }
-    func search(_ keyword: String, type: NeteaseAPI.SearchType, limit: Int, offset: Int) async throws -> NeteaseAPI.SearchResult {
+    func search(_ keyword: String, type: NeteaseAPI.SearchType, limit: Int, offset: Int,
+                for target: MusicProvider? = nil) async throws -> NeteaseAPI.SearchResult {
+        // Aggregated search queries every platform without switching the
+        // current one; only the current platform is ticket-checked, like
+        // homeDiscovery(for:).
+        let target = target ?? provider
+        guard target != .netease else { throw MusicProviderError.unsupported }
         let ticket = MusicProviderContext.shared.ticket
-        if provider == .qishui {
+        func checkTicket() throws {
+            if target == provider { try checkTicket() }
+        }
+        if target == .qishui {
             let page = try await QishuiMusicAPI.shared.search(keyword: keyword, type: type, limit: limit, offset: offset)
-            try MusicProviderContext.shared.check(ticket)
+            try checkTicket()
             let albums = try page.albums.map { item in
                 let id = Self.identifier(provider: .qishui, kind: "album", value: item.id)
                 catalog.albums[id] = item
@@ -708,8 +717,8 @@ final class PlatformMusicAPI {
                 songCount: type == .songs ? page.total : nil, albumCount: type == .albums ? page.total : nil,
                 artistCount: type == .artists ? page.total : nil, playlistCount: type == .playlists ? page.total : nil)
         }
-        if provider == .bodian { return try await bodianSearch(keyword, type: type, limit: limit, offset: offset, ticket: ticket) }
-        if provider == .qq {
+        if target == .bodian { return try await bodianSearch(keyword, type: type, limit: limit, offset: offset, ticket: ticket, target: target) }
+        if target == .qq {
             let response: QQMusicAPI.CatalogSearchPage?
             do {
                 response = try await QQMusicAPI.shared.catalogSearch(keyword: keyword, type: type, limit: limit, offset: offset)
@@ -718,7 +727,7 @@ final class PlatformMusicAPI {
                 if type == .playlists { throw error }
                 response = nil
             }
-            try MusicProviderContext.shared.check(ticket)
+            try checkTicket()
             if let response {
                 let albums = try registerProviderAlbums(response.albums)
                 let artists = try registerProviderArtists(response.artists)
@@ -732,30 +741,30 @@ final class PlatformMusicAPI {
         var songs: [Track]?, artists: [ArtistSummary]?, albums: [AlbumSummary]?
         switch type {
         case .songs:
-            let items = try await (provider == .qq ? QQMusicAPI.shared.searchSongs(keyword: keyword, limit: limit, offset: offset) : KugouMusicAPI.shared.searchSongs(keyword: keyword, limit: limit + offset))
-            try MusicProviderContext.shared.check(ticket)
-            songs = try tracks(provider == .qq ? items : Array(items.dropFirst(offset).prefix(limit)))
+            let items = try await (target == .qq ? QQMusicAPI.shared.searchSongs(keyword: keyword, limit: limit, offset: offset) : KugouMusicAPI.shared.searchSongs(keyword: keyword, limit: limit + offset))
+            try checkTicket()
+            songs = try tracks(target == .qq ? items : Array(items.dropFirst(offset).prefix(limit)))
         case .artists:
-            let items = try await (provider == .qq ? QQMusicAPI.shared.searchArtists(keyword: keyword, limit: limit + offset) : KugouMusicAPI.shared.searchArtists(keyword: keyword, limit: limit + offset))
-            try MusicProviderContext.shared.check(ticket)
+            let items = try await (target == .qq ? QQMusicAPI.shared.searchArtists(keyword: keyword, limit: limit + offset) : KugouMusicAPI.shared.searchArtists(keyword: keyword, limit: limit + offset))
+            try checkTicket()
             artists = try items.dropFirst(offset).prefix(limit).map { item in
-                let id = Self.identifier(provider: provider, kind: "artist", value: item.id)
+                let id = Self.identifier(provider: target, kind: "artist", value: item.id)
                 catalog.artists[id] = item
                 return try Self.decode(ArtistSummary.self, ["id": id, "name": item.name, "picUrl": item.coverURL?.absoluteString ?? ""])
             }
         case .albums:
-            let items = try await (provider == .qq ? QQMusicAPI.shared.searchAlbums(keyword: keyword, limit: limit + offset) : KugouMusicAPI.shared.searchAlbums(keyword: keyword, limit: limit + offset))
-            try MusicProviderContext.shared.check(ticket)
+            let items = try await (target == .qq ? QQMusicAPI.shared.searchAlbums(keyword: keyword, limit: limit + offset) : KugouMusicAPI.shared.searchAlbums(keyword: keyword, limit: limit + offset))
+            try checkTicket()
             albums = try items.dropFirst(offset).prefix(limit).map { item in
-                let id = Self.identifier(provider: provider, kind: "album", value: item.id)
+                let id = Self.identifier(provider: target, kind: "album", value: item.id)
                 catalog.albums[id] = item
                 return try Self.decode(AlbumSummary.self, ["id": id, "name": item.name, "artist": ["name": item.artistName], "picUrl": item.coverURL?.absoluteString ?? "", "size": item.trackCount ?? 0, "subType": item.releaseType ?? ""])
             }
         case .playlists:
-            guard provider == .kugou else { break }
+            guard target == .kugou else { break }
             let pageSize = min(max(limit, 1), 30)
             let items = try await KugouMusicAPI.shared.searchPlaylists(keyword: keyword, page: offset / pageSize + 1, limit: pageSize)
-            try MusicProviderContext.shared.check(ticket)
+            try checkTicket()
             persist()
             return .init(songs: nil, albums: nil, artists: nil, playlists: try items.map { try playlist($0) },
                          songCount: nil, albumCount: nil, artistCount: nil, playlistCount: nil)
@@ -1718,27 +1727,30 @@ extension PlatformMusicAPI {
 
 extension PlatformMusicAPI {
     fileprivate func bodianSearch(_ keyword: String, type: NeteaseAPI.SearchType, limit: Int, offset: Int,
-                                  ticket: UUID) async throws -> NeteaseAPI.SearchResult {
+                                  ticket: UUID, target: MusicProvider = .bodian) async throws -> NeteaseAPI.SearchResult {
         let api = BodianMusicAPI.shared
+        func checkTicket() throws {
+            if target == provider { try MusicProviderContext.shared.check(ticket) }
+        }
         switch type {
         case .songs:
             let page = try await api.searchSongs(keyword: keyword, limit: limit, offset: offset)
-            try MusicProviderContext.shared.check(ticket)
+            try checkTicket()
             return .init(songs: try tracks(page.songs), albums: nil, artists: nil, playlists: nil,
                          songCount: page.total, albumCount: nil, artistCount: nil, playlistCount: nil)
         case .albums:
             let page = try await api.searchAlbums(keyword: keyword, limit: limit, offset: offset)
-            try MusicProviderContext.shared.check(ticket)
+            try checkTicket()
             return .init(songs: nil, albums: try registerProviderAlbums(page.albums, provider: .bodian), artists: nil, playlists: nil,
                          songCount: nil, albumCount: page.total, artistCount: nil, playlistCount: nil)
         case .artists:
             let page = try await api.searchArtists(keyword: keyword, limit: limit, offset: offset)
-            try MusicProviderContext.shared.check(ticket)
+            try checkTicket()
             return .init(songs: nil, albums: nil, artists: try registerProviderArtists(page.artists, provider: .bodian), playlists: nil,
                          songCount: nil, albumCount: nil, artistCount: page.total, playlistCount: nil)
         case .playlists:
             let page = try await api.searchPlaylists(keyword: keyword, limit: limit, offset: offset)
-            try MusicProviderContext.shared.check(ticket)
+            try checkTicket()
             return .init(songs: nil, albums: nil, artists: nil, playlists: try page.playlists.map { try playlist($0) },
                          songCount: nil, albumCount: nil, artistCount: nil, playlistCount: page.total)
         case .djRadios:

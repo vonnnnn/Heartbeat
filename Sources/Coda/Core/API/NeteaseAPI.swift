@@ -1386,12 +1386,102 @@ enum NeteaseAPI {
     static func search(_ keywords: String, type: SearchType,
                        limit: Int = 30, offset: Int = 0) async throws -> SearchResult {
         if MusicProviderContext.shared.current != .netease { return try await PlatformMusicAPI.shared.search(keywords, type: type, limit: limit, offset: offset) }
-        try MusicProviderContext.shared.requireNetease()
+        return try await searchNetease(keywords, type: type, limit: limit, offset: offset)
+    }
+
+    /// NetEase-only search with no current-platform guard, so aggregated
+    /// search can include NetEase while another platform is selected.
+    static func searchNetease(_ keywords: String, type: SearchType,
+                              limit: Int, offset: Int) async throws -> SearchResult {
         let resp = try await eapi(SearchResponse.self, "/cloudsearch/pc",
                                   ["s": keywords, "type": type.rawValue,
                                    "limit": limit, "offset": offset, "total": true])
         return resp.result ?? SearchResult(songs: nil, albums: nil, artists: nil, playlists: nil,
                                            songCount: nil, albumCount: nil, artistCount: nil, playlistCount: nil)
+    }
+
+    /// Search every platform at once and merge the results, current
+    /// platform first, the rest interleaved. A platform that fails or is
+    /// signed out is skipped; only a total failure throws. Results carry
+    /// their platform name in the subtitle field each card/row already
+    /// shows, and tapping another platform's song switches to it on play
+    /// (PlayerService.play). Paging is not supported: one aggregated page
+    /// already holds up to five platforms' worth of results.
+    static func aggregatedSearch(_ keywords: String, type: SearchType,
+                                 limit: Int, offset: Int) async throws -> SearchResult {
+        let feature: MusicServiceFeature
+        switch type {
+        case .songs: feature = .searchSongs
+        case .artists: feature = .searchArtists
+        case .albums: feature = .searchAlbums
+        case .playlists: feature = .searchPlaylists
+        case .djRadios:
+            return SearchResult(songs: nil, albums: nil, artists: nil, playlists: nil,
+                                songCount: nil, albumCount: nil, artistCount: nil, playlistCount: nil)
+        }
+        let current = MusicProviderContext.shared.current
+        let providers = ([current] + MusicProvider.allCases.filter { $0 != current })
+            .filter { $0.supports(feature) }
+        var batches: [MusicProvider: SearchResult] = [:]
+        var firstError: Error?
+        await withTaskGroup(of: (MusicProvider, Result<SearchResult, Error>).self) { group in
+            for provider in providers {
+                group.addTask {
+                    do {
+                        let result = provider == .netease
+                            ? try await searchNetease(keywords, type: type, limit: limit, offset: offset)
+                            : try await PlatformMusicAPI.shared.search(keywords, type: type, limit: limit, offset: offset, for: provider)
+                        return (provider, .success(result))
+                    } catch {
+                        return (provider, .failure(error))
+                    }
+                }
+            }
+            for await (provider, result) in group {
+                switch result {
+                case .success(let value): batches[provider] = value
+                case .failure(let error):
+                    if error is CancellationError { firstError = error }
+                    else if firstError == nil { firstError = error }
+                }
+            }
+        }
+        try Task.checkCancellation()
+        guard !batches.isEmpty else { throw firstError ?? URLError(.cannotLoadFromNetwork) }
+        func labeled<T>(_ pick: (SearchResult) -> [T]?, _ label: (inout T, String) -> Void) -> [T] {
+            let groups = providers.compactMap { provider -> [T]? in
+                guard let items = pick(batches[provider] ?? SearchResult(songs: nil, albums: nil, artists: nil, playlists: nil, songCount: nil, albumCount: nil, artistCount: nil, playlistCount: nil)) else { return nil }
+                return items.map { item in var item = item; label(&item, provider.name); return item }
+            }
+            return HomeDiscoveryModel.interleave(groups, limit: limit * providers.count)
+        }
+        switch type {
+        case .songs:
+            let songs = labeled(\.songs) { track, name in
+                track.alias = [track.alias.first.map { "\(name) · \($0)" } ?? name]
+            }
+            return SearchResult(songs: songs, albums: nil, artists: nil, playlists: nil,
+                                songCount: songs.count, albumCount: nil, artistCount: nil, playlistCount: nil)
+        case .artists:
+            let artists = labeled(\.artists) { artist, name in artist.name = "\(artist.name) · \(name)" }
+            return SearchResult(songs: nil, albums: nil, artists: artists, playlists: nil,
+                                songCount: nil, albumCount: nil, artistCount: artists.count, playlistCount: nil)
+        case .albums:
+            let albums = labeled(\.albums) { album, name in
+                album.artistName = album.artistName.isEmpty ? name : "\(name) · \(album.artistName)"
+            }
+            return SearchResult(songs: nil, albums: albums, artists: nil, playlists: nil,
+                                songCount: nil, albumCount: albums.count, artistCount: nil, playlistCount: nil)
+        case .playlists:
+            let playlists = labeled(\.playlists) { playlist, name in
+                playlist.copywriter = playlist.copywriter.map { "\(name) · \($0)" } ?? name
+            }
+            return SearchResult(songs: nil, albums: nil, artists: nil, playlists: playlists,
+                                songCount: nil, albumCount: nil, artistCount: nil, playlistCount: playlists.count)
+        case .djRadios:
+            return SearchResult(songs: nil, albums: nil, artists: nil, playlists: nil,
+                                songCount: nil, albumCount: nil, artistCount: nil, playlistCount: nil)
+        }
     }
 
     // MARK: - Personalized extras

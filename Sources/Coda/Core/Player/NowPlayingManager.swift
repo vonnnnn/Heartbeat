@@ -71,7 +71,9 @@ final class NowPlayingManager {
         }
         center.pauseCommand.addTarget { [weak player] _ in
             guard let player, player.hasCurrentTrack else { return .noActionableNowPlayingItem }
-            if player.isPlaying { player.togglePlayPause() }
+            // Unconditional: taking a bud out sends this command, and a
+            // drifted isPlaying flag must not swallow it.
+            player.pause()
             return .success
         }
         center.togglePlayPauseCommand.addTarget { [weak player] _ in

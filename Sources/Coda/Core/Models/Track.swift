@@ -44,7 +44,7 @@ struct Track: Codable, Hashable, Identifiable {
     let artists: [ArtistRef]
     let album: AlbumRef
     let durationMS: Int
-    let alias: [String]
+    var alias: [String]
     let transNames: [String]
     let fee: Int
     let mvID: Int

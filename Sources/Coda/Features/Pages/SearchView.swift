@@ -28,19 +28,12 @@ final class SearchViewModel: ObservableObject {
     }
 
     private func searchSupported(_ keyword: String, _ type: NeteaseAPI.SearchType, _ limit: Int, _ offset: Int) async throws -> NeteaseAPI.SearchResult {
-        let feature: MusicServiceFeature
-        switch type {
-        case .songs: feature = .searchSongs
-        case .artists: feature = .searchArtists
-        case .albums: feature = .searchAlbums
-        case .playlists: feature = .searchPlaylists
-        case .djRadios:
+        if type == .djRadios {
             // Podcasts are not searched here; return an empty result.
             return .init(songs: nil, albums: nil, artists: nil, playlists: nil, songCount: nil, albumCount: nil, artistCount: nil, playlistCount: nil)
         }
-        guard MusicProviderContext.shared.current.supports(feature) else {
-            return .init(songs: nil, albums: nil, artists: nil, playlists: nil, songCount: nil, albumCount: nil, artistCount: nil, playlistCount: nil)
-        }
+        // Aggregated search covers every platform that supports the
+        // feature; unsupported ones are skipped inside.
         return try await search(keyword, type, limit, offset)
     }
 
@@ -80,7 +73,7 @@ final class SearchViewModel: ObservableObject {
     @Published private var cardErrors: [Tab: String] = [:]
     private let search: Loader
 
-    init(query: String, search: @escaping Loader = { try await NeteaseAPI.search($0, type: $1, limit: $2, offset: $3) }) {
+    init(query: String, search: @escaping Loader = { try await NeteaseAPI.aggregatedSearch($0, type: $1, limit: $2, offset: $3) }) {
         self.query = query
         self.search = search
     }
@@ -455,11 +448,10 @@ struct SearchView: View {
             #endif
     }
 
-    /// 当前平台能用的作用域：综合一直有，别的看平台支不支持。
+    /// 聚合搜索五平台一起查，作用域全开；某平台不支持某类结果时
+    /// 聚合层自动跳过它。
     private var visibleTabs: [SearchViewModel.Tab] {
-        SearchViewModel.Tab.allCases.filter {
-            SearchViewModel.supports($0, provider: MusicProviderContext.shared.current)
-        }
+        SearchViewModel.Tab.allCases
     }
 
     @ViewBuilder

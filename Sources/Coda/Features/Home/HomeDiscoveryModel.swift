@@ -204,7 +204,7 @@ final class HomeDiscoveryModel: ObservableObject {
         return result
     }
 
-    static func interleave<T>(_ groups: [[T]], limit: Int) -> [T] {
+    nonisolated static func interleave<T>(_ groups: [[T]], limit: Int) -> [T] {
         var result: [T] = []
         var index = 0
         while result.count < limit {

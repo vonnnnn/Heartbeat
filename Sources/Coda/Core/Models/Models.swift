@@ -187,7 +187,7 @@ struct AlbumSummary: Decodable, Hashable, Identifiable {
     let id: Int
     let name: String
     let picUrl: String?
-    let artistName: String
+    var artistName: String
     let publishTime: Int
     let size: Int
     let subType: String?
@@ -264,7 +264,7 @@ struct AlbumDetail: Decodable, Hashable {
 
 struct ArtistSummary: Decodable, Hashable, Identifiable {
     let id: Int
-    let name: String
+    var name: String
     let picUrl: String?
     let albumSize: Int
     let musicSize: Int
