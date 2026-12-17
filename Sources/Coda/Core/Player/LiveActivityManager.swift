@@ -8,6 +8,8 @@ import Foundation
 /// Playing info. State is deduplicated so the frequent elapsed-time
 /// updates do not spam ActivityKit; only track or play/pause changes
 /// are pushed.
+// ActivityContent-based request/update/end APIs require iOS 16.2.
+@available(iOS 16.2, *)
 @MainActor
 final class LiveActivityManager {
     static let shared = LiveActivityManager()

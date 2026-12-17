@@ -10,6 +10,7 @@ import Foundation
 /// ours: tapping it opens `heartbeat://open` and returns to the app,
 /// which the system Now Playing island does not reliably do in
 /// re-signed builds.
+@available(iOS 16.1, *)
 struct PlaybackActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         var title: String

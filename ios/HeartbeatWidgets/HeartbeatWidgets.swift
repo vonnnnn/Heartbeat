@@ -5,13 +5,18 @@ import WidgetKit
 @main
 struct HeartbeatWidgets: WidgetBundle {
     var body: some Widget {
-        PlaybackLiveActivity()
+        // Live Activities / Dynamic Island require iOS 16.1; the app
+        // still deploys to iOS 16.0, so gate the widget here.
+        if #available(iOS 16.1, *) {
+            PlaybackLiveActivity()
+        }
     }
 }
 
 /// Playback Live Activity: Dynamic Island (expanded / compact /
 /// minimal) and Lock Screen. Every surface links to heartbeat://open
 /// so tapping returns to the app.
+@available(iOS 16.1, *)
 struct PlaybackLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: PlaybackActivityAttributes.self) { context in
