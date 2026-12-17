@@ -7,6 +7,10 @@ struct HeartbeatApp: App {
     var body: some Scene {
         WindowGroup {
             IOSMainWindow()
+                // Live Activity tap opens heartbeat://open; handling it
+                // here (even as a no-op) makes the scene accept the URL
+                // and foreground the app instead of dropping it.
+                .onOpenURL { _ in }
         }
     }
 }
