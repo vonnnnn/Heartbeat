@@ -78,7 +78,7 @@ struct PlaybackAudioSettingsView: View {
                 Section {
                     Toggle("锁屏全屏封面", isOn: $settings.lockScreenFullScreenArtworkEnabled)
                     .onChange(of: settings.lockScreenFullScreenArtworkEnabled) { _ in ButtonHaptics.tap() }
-                        .onChange(of: settings.lockScreenFullScreenArtworkEnabled) {
+                        .onChange(of: settings.lockScreenFullScreenArtworkEnabled) { _ in
                             NowPlayingManager.shared.applyLockScreenArtworkPreference()
                         }
                 } header: {
@@ -92,7 +92,7 @@ struct PlaybackAudioSettingsView: View {
                 Section {
                     Toggle("灵动岛点按跳回", isOn: $settings.dynamicIslandTapToOpenEnabled)
                     .onChange(of: settings.dynamicIslandTapToOpenEnabled) { _ in ButtonHaptics.tap() }
-                        .onChange(of: settings.dynamicIslandTapToOpenEnabled) {
+                        .onChange(of: settings.dynamicIslandTapToOpenEnabled) { _ in
                             NowPlayingManager.shared.applyDynamicIslandTapPreference()
                         }
                 } header: {
