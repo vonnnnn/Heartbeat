@@ -43,6 +43,10 @@ final class LiveActivityManager {
         progressEnd: Date? = nil,
         pausedProgress: Double? = nil
     ) {
+        guard SettingsManager.shared.dynamicIslandTapToOpenEnabled else {
+            if activity != nil { end() }
+            return
+        }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let state = PlaybackActivityAttributes.ContentState(
             title: title,
