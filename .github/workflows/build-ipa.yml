@@ -23,7 +23,7 @@ jobs:
           set -o pipefail
           mkdir -p dist
           xcodebuild -list -project ios/Heartbeat.xcodeproj || true
-          xcodebuild -project ios/Heartbeat.xcodeproj -target Heartbeat \
+          xcodebuild -project ios/Heartbeat.xcodeproj -scheme Heartbeat \
             -configuration Release -sdk iphoneos \
             -derivedDataPath "$RUNNER_TEMP/ios-dd" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
